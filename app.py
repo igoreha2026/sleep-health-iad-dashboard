@@ -293,6 +293,101 @@ class WebDashboard:
         )
         if not pivot_df.empty:
             st.dataframe(pivot_df, use_container_width=True)
+
+            st.markdown("**Зведена діаграма OLAP Dice**")
+            margin_labels = {"All", "Всього", "Разом", "Total"}
+            plot_pivot = pivot_df.copy()
+            if len(plot_pivot.index) > 1:
+                plot_pivot = plot_pivot.loc[
+                    ~plot_pivot.index.astype(str).isin(margin_labels)
+                ]
+            if len(plot_pivot.columns) > 1:
+                plot_pivot = plot_pivot.loc[
+                    :, ~plot_pivot.columns.astype(str).isin(margin_labels)
+                ]
+            plot_pivot = plot_pivot.apply(pd.to_numeric, errors="coerce")
+
+            fig_dice, ax_dice = plt.subplots(1, 2, figsize=(10.5, 3.8))
+            palette = ["#111111", "#6E6E6E", "#1F4E79", "#8B1E3F", "#B0B0B0"]
+
+            # Ліва панель: групована діаграма за зведеною таблицею (Index x Columns)
+            x_idx = np.arange(len(plot_pivot.index))
+            cols = list(plot_pivot.columns)
+            bar_w = 0.72 / max(len(cols), 1)
+            for i, col_name in enumerate(cols):
+                vals = plot_pivot[col_name].values.astype(float)
+                offset = (i - (len(cols) - 1) / 2) * bar_w
+                bars = ax_dice[0].bar(
+                    x_idx + offset,
+                    np.nan_to_num(vals, nan=0.0),
+                    width=bar_w * 0.92,
+                    color=palette[i % len(palette)],
+                    edgecolor="#111111",
+                    linewidth=0.6,
+                    label=str(col_name),
+                )
+                for bar, raw_v in zip(bars, vals):
+                    if np.isfinite(raw_v):
+                        ax_dice[0].text(
+                            bar.get_x() + bar.get_width() / 2,
+                            raw_v,
+                            f"{raw_v:.2f}",
+                            ha="center",
+                            va="bottom",
+                            fontsize=7.5,
+                        )
+            valid_left = plot_pivot.values[np.isfinite(plot_pivot.values)]
+            if len(valid_left) > 0:
+                ax_dice[0].set_ylim(0, float(valid_left.max()) * 1.18)
+            ax_dice[0].set_xticks(x_idx)
+            ax_dice[0].set_xticklabels([str(x) for x in plot_pivot.index], rotation=15, ha="right")
+            ax_dice[0].set_title(f"Зріз OLAP Dice: {p_idx} x {p_col}")
+            ax_dice[0].set_ylabel(f"Середнє: {p_val}")
+            ax_dice[0].grid(True, axis="y")
+            ax_dice[0].legend(fontsize=8, frameon=True)
+
+            # Права панель: підсумок по категоріях стовпця + лінія середнього по зрізу
+            grp_df = (
+                df_sub.groupby(p_col, as_index=False)[p_val]
+                .agg(mean_val="mean", n_cnt="count")
+                .sort_values("mean_val", ascending=False)
+            )
+            overall_mean = float(df_sub[p_val].mean())
+            x_lbls = [f"{r[p_col]}\n(N={int(r['n_cnt'])})" for _, r in grp_df.iterrows()]
+            bars_r = ax_dice[1].bar(
+                x_lbls,
+                grp_df["mean_val"].values,
+                width=0.52,
+                color=[palette[i % len(palette)] for i in range(len(grp_df))],
+                edgecolor="#111111",
+                linewidth=0.7,
+            )
+            for bar, v in zip(bars_r, grp_df["mean_val"].values):
+                ax_dice[1].text(
+                    bar.get_x() + bar.get_width() / 2,
+                    v,
+                    f"{v:.3f}",
+                    ha="center",
+                    va="bottom",
+                    fontsize=8.5,
+                    fontweight="bold",
+                )
+            ax_dice[1].axhline(
+                overall_mean,
+                color="#8B1E3F",
+                ls="--",
+                lw=1.5,
+                label=f"Середнє по зрізу: {overall_mean:.3f}",
+            )
+            ax_dice[1].set_ylim(0, max(float(grp_df["mean_val"].max()), overall_mean) * 1.22)
+            ax_dice[1].set_title(f"Підсумок за '{p_col}' (N={len(df_sub)})")
+            ax_dice[1].set_ylabel(f"Середнє: {p_val}")
+            ax_dice[1].grid(True, axis="y")
+            ax_dice[1].legend(fontsize=8.5, frameon=True, loc="lower right")
+
+            fig_dice.tight_layout()
+            st.pyplot(fig_dice, use_container_width=True)
+            plt.close(fig_dice)
         else:
             st.warning("За обраними фільтрами дані відсутні.")
 
